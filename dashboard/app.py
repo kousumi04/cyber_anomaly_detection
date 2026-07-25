@@ -70,30 +70,16 @@ alerts = alerts.sort_values(by='AI_Risk_Score', ascending=False)
 st.sidebar.metric(label="Critical Alerts Triggered", value=len(alerts))
 
 if len(alerts) > 0:
-    col1, col2 = st.columns([1, 2])
+    st.subheader("Ranked Alert Queue and Top Alerts Predicted by Class")
+    queue_col, class_col = st.columns([3, 2])
 
-    with col1:
+    with queue_col:
         st.subheader("Ranked Alert Queue")
         st.dataframe(
             alerts[['AI_Risk_Score', 'Predicted_Label', 'Actual_Label', 'transformer_deviation']]
             .style.background_gradient(cmap='Reds', subset=['AI_Risk_Score']),
             use_container_width=True,
         )
-        with st.expander("Top alerts by predicted class"):
-            for class_name in [c for c in classes if c != 'normal']:
-                class_alerts = (
-                    df_features[
-                        (df_features['Predicted_Label'] == class_name)
-                        & (df_features['AI_Risk_Score'] >= risk_threshold)
-                    ]
-                    .sort_values(by='AI_Risk_Score', ascending=False)
-                    .head(10)
-                )
-                st.caption(class_name)
-                st.dataframe(
-                    class_alerts[['AI_Risk_Score', 'Predicted_Label', 'Actual_Label', 'transformer_deviation']],
-                    use_container_width=True,
-                )
 
         selected_index = st.selectbox(
             "Select an Alert ID to investigate:",
@@ -104,58 +90,76 @@ if len(alerts) > 0:
             ),
         )
 
-    with col2:
-        st.subheader("Explainability & Feature Attribution")
+    with class_col:
+        st.subheader("Top Alerts Predicted by Class")
+        class_tabs = st.tabs([c for c in classes if c != 'normal'])
+        for tab, class_name in zip(class_tabs, [c for c in classes if c != 'normal']):
+            with tab:
+                class_alerts = (
+                    df_features[
+                        (df_features['Predicted_Label'] == class_name)
+                        & (df_features['AI_Risk_Score'] >= risk_threshold)
+                    ]
+                    .sort_values(by='AI_Risk_Score', ascending=False)
+                    .head(10)
+                )
+                st.dataframe(
+                    class_alerts[['AI_Risk_Score', 'Predicted_Label', 'Actual_Label', 'transformer_deviation']],
+                    use_container_width=True,
+                )
 
-        explainer = shap.TreeExplainer(clf)
-        X_explain = df_features[feature_names]
-        row_to_explain = X_explain.iloc[[selected_index]]
-        selected_class = alerts.loc[selected_index, 'Predicted_Label']
-        selected_class_idx = classes.index(selected_class)
-        shap_values = explainer.shap_values(row_to_explain)
-        shap_1d, vals_to_plot = extract_class_shap_values(shap_values, selected_class_idx)
+    st.divider()
+    st.subheader("Explainability & Feature Attribution")
 
-        shap_magnitudes = np.abs(shap_1d)
-        top_indices = np.argsort(shap_magnitudes)[-2:][::-1]
-        top_features = [feature_names[int(i)] for i in top_indices]
+    explainer = shap.TreeExplainer(clf)
+    X_explain = df_features[feature_names]
+    row_to_explain = X_explain.iloc[[selected_index]]
+    selected_class = alerts.loc[selected_index, 'Predicted_Label']
+    selected_class_idx = classes.index(selected_class)
+    shap_values = explainer.shap_values(row_to_explain)
+    shap_1d, vals_to_plot = extract_class_shap_values(shap_values, selected_class_idx)
 
-        st.error(
-            f"Event [{selected_index}] was flagged as `{selected_class}` primarily due to "
-            f"`{top_features[0]}` and `{top_features[1]}`."
+    shap_magnitudes = np.abs(shap_1d)
+    top_indices = np.argsort(shap_magnitudes)[-2:][::-1]
+    top_features = [feature_names[int(i)] for i in top_indices]
+
+    st.error(
+        f"Event [{selected_index}] was flagged as `{selected_class}` primarily due to "
+        f"`{top_features[0]}` and `{top_features[1]}`."
+    )
+    small_features = [
+        feature_names[int(i)]
+        for i in np.where(shap_magnitudes < max(shap_magnitudes) * 0.01)[0]
+    ]
+    if small_features:
+        st.caption(
+            "Several features have minimal contribution for this specific alert: "
+            + ", ".join(small_features[:6])
         )
-        small_features = [
-            feature_names[int(i)]
-            for i in np.where(shap_magnitudes < max(shap_magnitudes) * 0.01)[0]
-        ]
-        if small_features:
-            st.caption(
-                "Several features have minimal contribution for this specific alert: "
-                + ", ".join(small_features[:6])
-            )
-        with st.expander("Raw SHAP values for selected alert"):
-            st.dataframe(
-                pd.DataFrame(
-                    {
-                        'Feature': feature_names,
-                        'SHAP_Value': shap_1d,
-                        'Abs_SHAP_Value': shap_magnitudes,
-                    }
-                ).sort_values(by='Abs_SHAP_Value', ascending=False),
-                hide_index=True,
-                use_container_width=True,
-            )
-
-        fig, ax = plt.subplots(figsize=(8, 4))
-        shap.summary_plot(
-            vals_to_plot,
-            row_to_explain,
-            plot_type="bar",
-            feature_names=feature_names,
-            max_display=6,
-            show=False,
+    with st.expander("Raw SHAP values for selected alert"):
+        st.dataframe(
+            pd.DataFrame(
+                {
+                    'Feature': feature_names,
+                    'SHAP_Value': shap_1d,
+                    'Abs_SHAP_Value': shap_magnitudes,
+                }
+            ).sort_values(by='Abs_SHAP_Value', ascending=False),
+            hide_index=True,
+            use_container_width=True,
         )
-        plt.tight_layout()
-        st.pyplot(fig)
+
+    fig, ax = plt.subplots(figsize=(8, 4))
+    shap.summary_plot(
+        vals_to_plot,
+        row_to_explain,
+        plot_type="bar",
+        feature_names=feature_names,
+        max_display=6,
+        show=False,
+    )
+    plt.tight_layout()
+    st.pyplot(fig)
 
     st.divider()
     st.subheader("Entity History View (Sequence Context)")
