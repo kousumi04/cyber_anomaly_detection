@@ -29,6 +29,7 @@ class SyntheticDataGenerator:
     def _generate_normal_event(self, entity, current_time):
         geo = entity['habitual_geo']
         ip = entity['habitual_ip']
+        event_time = current_time + timedelta(microseconds=random.randint(0, 999999))
         
         # Controlled VPN noise keeps overlap realistic but not dominant.
         if random.random() < 0.06:
@@ -44,7 +45,7 @@ class SyntheticDataGenerator:
         return {
             'entity_id': entity['entity_id'],
             'entity_type': entity['entity_type'],
-            'timestamp': current_time.isoformat(),
+            'timestamp': event_time.isoformat(),
             'source_ip': ip,
             'geo_location': geo,
             'resource_accessed': fake.file_path(depth=3) if entity['entity_type'] == 'user' else f"/api/{fake.word()}",
