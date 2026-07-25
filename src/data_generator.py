@@ -12,7 +12,6 @@ class SyntheticDataGenerator:
         self.days = days
         self.start_time = datetime.now() - timedelta(days=self.days)
         
-        # Pre-define entities to maintain consistent habitual patterns
         self.entities = []
         for _ in range(num_entities):
             entity_type = random.choices(
@@ -28,15 +27,28 @@ class SyntheticDataGenerator:
             })
 
     def _generate_normal_event(self, entity, current_time):
-        """Generates a single benign log event."""
+        geo = entity['habitual_geo']
+        ip = entity['habitual_ip']
+        
+        # Controlled VPN noise keeps overlap realistic but not dominant.
+        if random.random() < 0.06:
+            geo = f"{fake.latitude()},{fake.longitude()}"
+            ip = fake.ipv4()
+            
+        # Controlled typo noise for brute-force overlap.
+        # This blurs the line for "Brute Force".
+        auth = 'password'
+        if random.random() < 0.12:
+            auth = 'password_failed'
+
         return {
             'entity_id': entity['entity_id'],
             'entity_type': entity['entity_type'],
             'timestamp': current_time.isoformat(),
-            'source_ip': entity['habitual_ip'],
-            'geo_location': entity['habitual_geo'],
+            'source_ip': ip,
+            'geo_location': geo,
             'resource_accessed': fake.file_path(depth=3) if entity['entity_type'] == 'user' else f"/api/{fake.word()}",
-            'auth_method': random.choice(['password', 'token', 'certificate', 'biometric']),
+            'auth_method': auth,
             'session_duration': round(random.uniform(5, 3600), 2),
             'command_sequence': 'None',
             'device_fingerprint': entity['os_fingerprint'],
@@ -44,20 +56,16 @@ class SyntheticDataGenerator:
         }
 
     def generate_baseline(self):
-        """Generates normal working patterns."""
         logs = []
         for entity in self.entities:
-            # Simulate random log times across the days
             events_count = random.randint(50, 200)
             for _ in range(events_count):
                 random_seconds = random.randint(0, self.days * 24 * 3600)
                 event_time = self.start_time + timedelta(seconds=random_seconds)
                 logs.append(self._generate_normal_event(entity, event_time))
-        
         return pd.DataFrame(logs)
 
     def inject_brute_force(self, df, injection_rate=0.01):
-        """Injects rapid repeated failed-auth attempts."""
         num_attacks = int(len(df) * injection_rate)
         attack_logs = []
         
@@ -66,9 +74,10 @@ class SyntheticDataGenerator:
             attack_time = self.start_time + timedelta(seconds=random.randint(0, self.days * 24 * 3600))
             malicious_ip = fake.ipv4()
             
-            # Rapid burst of failures
-            for i in range(random.randint(10, 30)):
-                burst_time = attack_time + timedelta(seconds=i*2)
+            # INJECT NOISE: Vary the burst intensity (some brute forces are slow/stealthy)
+            for i in range(random.randint(3, 15)): 
+                # INJECT NOISE: Randomize the gap between attempts
+                burst_time = attack_time + timedelta(seconds=i * random.randint(1, 10))
                 event = self._generate_normal_event(target, burst_time)
                 event.update({
                     'source_ip': malicious_ip,
@@ -81,7 +90,6 @@ class SyntheticDataGenerator:
         return pd.concat([df, pd.DataFrame(attack_logs)], ignore_index=True)
 
     def inject_impossible_travel(self, df, injection_rate=0.005):
-        """Injects logins from distant locations in an implausible timeframe."""
         num_attacks = int(len(df) * injection_rate)
         attack_logs = []
         
@@ -89,14 +97,31 @@ class SyntheticDataGenerator:
             target = random.choice([e for e in self.entities if e['entity_type'] == 'user'])
             base_time = self.start_time + timedelta(seconds=random.randint(0, self.days * 24 * 3600))
             
-            # Event 1: Normal location
             event1 = self._generate_normal_event(target, base_time)
             
-            # Event 2: Impossible travel (5 minutes later, different continent)
-            event2 = self._generate_normal_event(target, base_time + timedelta(minutes=5))
+            # Majority of attacks are strong impossible travel; a minority are borderline.
+            if random.random() < 0.70:
+                time_gap_minutes = random.randint(2, 20)
+            else:
+                time_gap_minutes = random.randint(30, 120)
+
+            event2 = self._generate_normal_event(target, base_time + timedelta(minutes=time_gap_minutes))
+
+            # Force a substantial geospatial jump for most attacks.
+            home_lat, home_lon = map(float, target['habitual_geo'].split(','))
+            jump_lat = max(min(-home_lat + random.uniform(-8, 8), 89.0), -89.0)
+            jump_lon = home_lon + random.uniform(120, 220)
+            while jump_lon > 180:
+                jump_lon -= 360
+
+            if random.random() < 0.25:
+                # Borderline variant to preserve realistic ambiguity.
+                jump_lat = max(min(home_lat + random.uniform(-6, 6), 89.0), -89.0)
+                jump_lon = home_lon + random.uniform(-15, 15)
+
             event2.update({
                 'source_ip': fake.ipv4(),
-                'geo_location': f"{fake.latitude()},{fake.longitude()}",
+                'geo_location': f"{jump_lat},{jump_lon}",
                 'label': 'anomaly_impossible_travel'
             })
             
@@ -107,22 +132,11 @@ class SyntheticDataGenerator:
 if __name__ == "__main__":
     print("Initializing Data Generator...")
     generator = SyntheticDataGenerator(num_entities=100, days=14)
-    
-    print("Generating normal baseline...")
     df = generator.generate_baseline()
-    
-    print("Injecting Brute Force anomalies...")
     df = generator.inject_brute_force(df)
+    df = generator.inject_impossible_travel(df, injection_rate=0.015)
     
-    print("Injecting Impossible Travel anomalies...")
-    df = generator.inject_impossible_travel(df)
-    
-    # Sort chronologically to simulate a real log stream
     df['timestamp'] = pd.to_datetime(df['timestamp'])
     df = df.sort_values(by='timestamp').reset_index(drop=True)
-    
-    # Save out the generated data
     df.to_csv('../data/raw/synthetic_access_logs.csv', index=False)
-    print(f"Data generation complete! {len(df)} records saved to data/raw/synthetic_access_logs.csv")
-    print("\nClass Imbalance Breakdown:")
-    print(df['label'].value_counts())
+    print("Data generation complete with noise injected!")

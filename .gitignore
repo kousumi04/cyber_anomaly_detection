@@ -1,0 +1,79 @@
+# ========================
+# Environments
+# ========================
+venv/
+env/
+.venv/
+.env
+.env.*
+!.env.example
+
+# ========================
+# Python & Bytecode
+# ========================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# ========================
+# Jupyter Notebooks
+# ========================
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+
+# ========================
+# Data (Crucial for ML)
+# ========================
+# Ignore generated synthetic data and processed sequences
+data/raw/*
+data/processed/*
+data/models/*
+*.csv
+*.npy
+*.npz
+*.parquet
+
+# Keep the directory structure intact in git
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/models/.gitkeep
+
+# ========================
+# Models & Weights
+# ========================
+# Ignore saved models and scalers so repo doesn't bloat
+*.pkl
+*.joblib
+*.h5
+*.keras
+*.model
+*.booster
+*.ckpt
+*.pt
+*.pth
+*.onnx
+
+# ========================
+# App & Runtime Outputs
+# ========================
+.streamlit/secrets.toml
+logs/
+*.log
+mlruns/
+wandb/
+lightning_logs/
+
+# ========================
+# OS & IDE Settings
+# ========================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
